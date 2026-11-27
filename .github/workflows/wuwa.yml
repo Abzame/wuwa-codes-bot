@@ -34,6 +34,7 @@ jobs:
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           DISCORD_ROLE_ID: ${{ secrets.DISCORD_ROLE_ID }}
+          DISCORD_MENTION_EVERYONE: "1"
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
         run: python wuwa_codes.py
 
