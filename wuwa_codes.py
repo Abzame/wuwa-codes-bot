@@ -3,17 +3,18 @@ Robô de códigos do Wuthering Waves para Discord.
 
 - Lê várias páginas de códigos (Prydwen, GameMarket, Timesaver, Levvvel).
 - Um código só é enviado quando as fontes concordam que ele está ativo:
-    * Prydwen vale 2 votos (marca o status de cada código);
-    * as outras valem 1 voto (o status vem dos títulos das seções).
+  - Prydwen vale 2 votos (marca o status de cada código);
+  - as outras valem 1 voto (o status vem dos títulos das seções).
   Basta 2 votos. Um site que lista o código como ativo e também como expirado
   não vota nele.
 - Envia para o webhook do Discord apenas os que ainda não foram enviados.
 - Guarda os já enviados em sent_codes.json (o GitHub Actions faz commit desse arquivo).
 
 Variáveis de ambiente:
-  DISCORD_WEBHOOK_URL  (obrigatória) URL do webhook do canal
-  DISCORD_ROLE_ID      (opcional) ID do cargo a ser mencionado
-  DRY_RUN=1            (opcional) só mostra o que seria enviado, sem enviar
+  DISCORD_WEBHOOK_URL      (obrigatória) URL do webhook do canal
+  DISCORD_ROLE_ID          (opcional) ID do cargo a ser mencionado
+  DISCORD_MENTION_EVERYONE (opcional) "1"/"true"/"yes" para mencionar @everyone
+  DRY_RUN=1                (opcional) só mostra o que seria enviado, sem enviar
 """
 
 import json
@@ -26,7 +27,7 @@ from pathlib import Path
 from typing import Callable
 
 import requests
-from bs4 import BeautifulSoup, NavigableString, Tag
+from bs4 import BeautifulSoup, NavigableString
 
 try:  # imita o navegador Chrome (TLS), o que costuma passar pelo Cloudflare
     from curl_cffi import requests as cffi_requests
@@ -70,8 +71,12 @@ def fetch_html(url: str, attempts: int = 3) -> str:
             if cffi_requests is not None:
                 resp = cffi_requests.get(url, headers=HEADERS, impersonate="chrome", timeout=30)
             else:
-                ua = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                      "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"}
+                ua = {
+                    "User-Agent": (
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
+                    )
+                }
                 resp = requests.get(url, headers={**HEADERS, **ua}, timeout=30)
             resp.raise_for_status()
             return resp.text
@@ -208,10 +213,13 @@ def parse_generic(html: str) -> Found:
 
 SOURCES = [
     Source("Prydwen", "https://www.prydwen.gg/wuthering-waves/codes", parse_prydwen, 2),
-    Source("GameMarket",
-           "https://gamemarket.gg/news/wuthering-waves/"
-           "wuthering-waves-redeem-codes-that-still-work-and-how-to-redeem-them",
-           parse_generic, 1),
+    Source(
+        "GameMarket",
+        "https://gamemarket.gg/news/wuthering-waves/"
+        "wuthering-waves-redeem-codes-that-still-work-and-how-to-redeem-them",
+        parse_generic,
+        1,
+    ),
     Source("Timesaver", "https://timesaver.gg/blog/wuthering-waves-codes", parse_generic, 1),
     Source("Levvvel", "https://levvvel.com/wuthering-waves-codes/", parse_generic, 1),
 ]
@@ -268,9 +276,11 @@ def collect() -> Result:
         if not valid:
             title = make_soup(html).title
             title = title.get_text(strip=True) if title else "?"
-            print(f"::warning::{src.name}: nenhum código ativo encontrado "
-                  f"(página: {len(html)} bytes, título: {title!r}); "
-                  "o site pode ter mudado de formato ou bloqueado o acesso.")
+            print(
+                f"::warning::{src.name}: nenhum código ativo encontrado "
+                f"(página: {len(html)} bytes, título: {title!r}); "
+                "o site pode ter mudado de formato ou bloqueado o acesso."
+            )
             if not found.expired:  # página sem nada útil: não conta como fonte válida
                 failed.append(src.name)
                 continue
@@ -349,6 +359,11 @@ def main() -> int:
     dry = os.getenv("DRY_RUN") == "1"
     webhook = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
     role_id = os.getenv("DISCORD_ROLE_ID", "").strip()
+    mention_everyone = os.getenv("DISCORD_MENTION_EVERYONE", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
     if not webhook and not dry:
         print("Falta o segredo DISCORD_WEBHOOK_URL.")
         return 1
@@ -360,11 +375,15 @@ def main() -> int:
         return 0
 
     for code, (_, srcs) in sorted(res.pending.items()):
-        print(f"::warning::{code} aparece como ativo só em {', '.join(srcs)}; "
-              f"aguardando confirmação de outra fonte.")
+        print(
+            f"::warning::{code} aparece como ativo só em {', '.join(srcs)}; "
+            f"aguardando confirmação de outra fonte."
+        )
     if PERMANENT_CODE not in res.confirmed and len(res.ok_sources) >= 2:
-        print(f"::warning::{PERMANENT_CODE} (código fixo) não foi confirmado; "
-              "alguma página pode ter mudado de formato.")
+        print(
+            f"::warning::{PERMANENT_CODE} (código fixo) não foi confirmado; "
+            "alguma página pode ter mudado de formato."
+        )
 
     sent = load_sent()
     new = [c for c in res.confirmed if c not in sent]
@@ -372,7 +391,7 @@ def main() -> int:
 
     for code in new:
         rewards, srcs = res.confirmed[code]
-        payload = build_payload(code, rewards, srcs, role_id)
+        payload = build_payload(code, rewards, srcs, role_id, mention_everyone)
         if dry:
             print(json.dumps(payload, ensure_ascii=False, indent=2))
         else:
