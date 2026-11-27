@@ -295,12 +295,29 @@ def save_sent(codes: list) -> None:
     STATE_FILE.write_text(json.dumps(sorted(set(codes)), indent=2) + "\n", encoding="utf-8")
 
 
-def build_payload(code: str, rewards: str, sources: list, role_id: str = "") -> dict:
-    mention = f"<@&{role_id}> " if role_id else ""
+def build_payload(
+    code: str,
+    rewards: str,
+    sources: list,
+    role_id: str = "",
+    mention_everyone: bool = False,
+) -> dict:
+    mentions = []
+    if mention_everyone:
+        mentions.append("@everyone")
+    if role_id:
+        mentions.append(f"<@&{role_id}>")
+
+    mention_prefix = (" ".join(mentions) + " ") if mentions else ""
+    allowed = {
+        "parse": ["everyone"] if mention_everyone else [],
+        "roles": [role_id] if role_id else [],
+    }
+
     return {
         "username": "Códigos WuWa",
-        "content": f"{mention}Novo código de Wuthering Waves!",
-        "allowed_mentions": {"roles": [role_id] if role_id else []},
+        "content": f"{mention_prefix}Novo código de Wuthering Waves!",
+        "allowed_mentions": allowed,
         "embeds": [
             {
                 "title": code,
